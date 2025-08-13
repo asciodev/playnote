@@ -1,5 +1,6 @@
 #!/usr/bin/env ruby
 require 'optparse'
+require 'curses'
 
 Note = Struct.new(:letter, :semitone, :octave, :frequency, :pretty, :original)
 
@@ -172,6 +173,30 @@ class NotePlayer
     end
   end
 
+  def show_message
+    message = self.to_s
+    Curses::init_screen
+    msgwidth = message.lines.map(&:length).max
+    msgheight = @notes.length + 1
+    winwidth = msgwidth + 6
+    winheight = msgheight * 3
+    current_line = 0
+    win = Curses::Window.new(winheight, winwidth, (Curses::lines - winheight) / 2, (Curses::cols - winwidth) / 2)
+    win.box(?|, ?-)
+    message.lines.each do |it|
+      win.setpos(current_line + (winheight - msgheight) / 2, 1 + (winwidth - msgwidth) / 2)
+      win.addstr "#{it.strip}"
+      current_line += 1
+    end
+    Curses::curs_set(0)
+    win.refresh
+    Curses::cbreak
+    win.getch
+    Curses::curs_set(1)
+    win.close
+    Curses::nocbreak
+  end
+
   def play
     puts self if !@quiet || @print_only || @verbose
     ffargs = [
@@ -188,7 +213,7 @@ class NotePlayer
     puts ffargs.inspect if @verbose
     return if @print_only
     @pids.push spawn(*ffargs)
-    $stdin.getch
+    show_message
     until @pids.empty?
       pid = @pids.pop
       Process.kill "TERM", pid
@@ -198,13 +223,17 @@ class NotePlayer
   end
 
   def inspect
-    to_s
+    to_str
   end
 
-  def to_s
+  def to_str
     @notes.map { sprintf "%-5s %-9s %d", it.pretty, it.original, it.frequency }.join("\n").then do
       [sprintf("%-5s %-9s %s", "note", "original", "frequency"), it].join("\n")
     end
+  end
+
+  def to_s
+    to_str
   end
 
   private
