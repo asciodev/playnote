@@ -1,0 +1,251 @@
+#!/usr/bin/env ruby
+require 'optparse'
+
+Note = Struct.new(:letter, :semitone, :octave, :frequency, :pretty, :original)
+
+class NotePlayer
+  @@hz_map = {
+    "C0": 16.35,
+    "C#0": 17.32,
+    "D0": 18.35,
+    "E%0": 19.45,
+    "E0": 20.6,
+    "F0": 21.83,
+    "F#0": 23.12,
+    "G0": 24.5,
+    "A%0": 25.96,
+    "A0": 27.5,
+    "B%0": 29.14,
+    "B0": 30.87,
+    "C1": 32.7,
+    "C#1": 34.65,
+    "D1": 36.71,
+    "E%1": 38.89,
+    "E1": 41.2,
+    "F1": 43.65,
+    "F#1": 46.25,
+    "G1": 49,
+    "A%1": 51.91,
+    "A1": 55,
+    "B%1": 58.27,
+    "B1": 61.74,
+    "C2": 65.41,
+    "C#2": 69.3,
+    "D2": 73.42,
+    "E%2": 77.78,
+    "E2": 82.41,
+    "F2": 87.31,
+    "F#2": 92.5,
+    "G2": 98,
+    "A%2": 103.83,
+    "A2": 110,
+    "B%2": 116.54,
+    "B2": 123.47,
+    "C3": 130.81,
+    "C#3": 138.59,
+    "D3": 146.83,
+    "E%3": 155.56,
+    "E3": 164.81,
+    "F3": 174.61,
+    "F#3": 185,
+    "G3": 196,
+    "A%3": 207.65,
+    "A3": 220,
+    "B%3": 233.08,
+    "B3": 246.94,
+    "C4": 261.63,
+    "C#4": 277.18,
+    "D4": 293.66,
+    "E%4": 311.13,
+    "E4": 329.63,
+    "F4": 349.23,
+    "F#4": 369.99,
+    "G4": 392,
+    "A%4": 415.3,
+    "A4": 440,
+    "B%4": 466.16,
+    "B4": 493.88,
+    "C5": 523.25,
+    "C#5": 554.37,
+    "D5": 587.33,
+    "E%5": 622.25,
+    "E5": 659.25,
+    "F5": 698.46,
+    "F#5": 739.99,
+    "G5": 783.99,
+    "A%5": 830.61,
+    "A5": 880,
+    "B%5": 932.33,
+    "B5": 987.77,
+    "C6": 1046.5,
+    "C#6": 1108.73,
+    "D6": 1174.66,
+    "E%6": 1244.51,
+    "E6": 1318.51,
+    "F6": 1396.91,
+    "F#6": 1479.98,
+    "G6": 1567.98,
+    "A%6": 1661.22,
+    "A6": 1760,
+    "B%6": 1864.66,
+    "B6": 1975.53,
+    "C7": 2093,
+    "C#7": 2217.46,
+    "D7": 2349.32,
+    "E%7": 2489.02,
+    "E7": 2637.02,
+    "F7": 2793.83,
+    "F#7": 2959.96,
+    "G7": 3135.96,
+    "A%7": 3322.44,
+    "A7": 3520,
+    "B%7": 3729.31,
+    "B7": 3951.07,
+    "C8": 4186.01,
+    "C#8": 4434.92,
+    "D8": 4698.63,
+    "E%8": 4978.03,
+    "E8": 5274.04,
+    "F8": 5587.65,
+    "F#8": 5919.91,
+    "G8": 6271.93,
+    "A%8": 6644.88,
+    "A8": 7040,
+    "B%8": 7458.62,
+    "B8": 7902.13
+  }
+
+  def initialize(args=ARGV)
+    @pids = []
+    @duration = :infinite
+    @options = {duration: @duration}
+    @optionsparser = OptionParser.new do |opts|
+      opts.banner = "Usage: #{opts.program_name} [options] <notes>"
+      opts.on_tail("\nAUTHORS", "    asciodev")
+      opts.on("\nPlaynote is a utility for ergonomically playing tones from the CLI.")
+      opts.on("\nEach note is a string taking the form <tone>[semitone][octave], with")
+      opts.on("sharps denoted by `#`, and flats denoted by `%`. Both semitones and octaves")
+      opts.on("are optional; by default, notes are neither flat nor sharp, and each inherits")
+      opts.on("the octave of the previous note if its octave is unspecified. (If no notes")
+      opts.on("specify an octave, the octave for all notes is 0.) There is no delimiter character.")
+      opts.on("")
+      opts.on("-q", "--quiet", FalseClass, "Suppresses all terminal output from command") { @options[:quiet] = @quiet = true }
+      opts.on("-p", "--print-only", FalseClass, "Prints the given notes with their frequencies,", "without audio playback (overrides -q)") { @options[:print_only] = @print_only = true }
+      opts.on("-d", "--duration [DURATION]", Float, "Time in seconds to play the given notes") { @options[:duration] = @duration = it }
+      opts.on("-h", "--help", "Prints this message and exits") { @options[:help] = true }
+      opts.on("-v", "--[no-]verbose", FalseClass, "Run verbosely (overrides -q and -z)") { @options[:verbose] = @verbose = true }
+      opts.on("-V", "--version", "Prints the currently running version of #{opts.program_name}", "and exits") { @options[:version] = @version = true }
+      opts.on(
+        "\nEXAMPLES",
+        sprintf("    %-#{opts.summary_width}s %s", "#{opts.program_name} c3eg", "Play a C Major Chord in the 3rd Octave"),
+        sprintf("\n    %-#{opts.summary_width}s %s", "#{opts.program_name} c3e%4g", "Play a C Minor Chord, with C in 3rd Octave,"),
+        sprintf("    %-#{opts.summary_width}s %s", "", "and E♭ and G in the 4th"),
+        sprintf("\n    %-#{opts.summary_width}s %s", "#{opts.program_name} g#5", "Play a G♯ Note in the 5th Octave"),
+        sprintf("\n    %-#{opts.summary_width}s %s", "#{opts.program_name} -p f2ac", "Print the notes comprising an F Major chord"),
+        sprintf("    %-#{opts.summary_width}s %s", "", "along with their frequencies, and exit"), 
+        sprintf("    %-#{opts.summary_width}s %s", "", "without audio playback"),
+      )
+      @raw_notes = opts.permute(args)
+    end
+    version! if @options[:version]
+    help! if @options[:help]
+    if(@raw_notes.is_a?(Array) && @raw_notes.first.is_a?(String))
+      @options[:notes] = @raw_notes.first.scan(/[a-gA-G][#%nN]?\d?/).map(&:downcase)
+    else
+      help!
+    end
+    @optionsparser.parse!
+    octave = 0
+    @notes = @options[:notes].map do
+      note = it.upcase
+      _has_octave = _octave = note[/\d$/]
+      octave = _octave if _has_octave
+      note = "#{note}#{octave}" unless _has_octave
+      hz = @@hz_map[note.to_sym]
+      if hz
+        Note.new(note[/^[a-gA-G]/], note[/^[a-gA-G]([#%nN])/, 1], note[/\d$/], hz, pretty_note(note), pretty_note(it))
+      else
+        alt = alternate_note(note)
+        hz = @@hz_map[alternate_note(note).to_sym]
+        Note.new(alt[/^[a-gA-G]/], alt[/^[a-gA-G]([#%nN])/, 1], alt[/\d$/], hz, pretty_note(alt), pretty_note(it))
+      end
+    end
+  end
+
+  def play
+    puts self if !@quiet || @print_only || @verbose
+    ffargs = [
+      "ffplay",
+      "-autoexit",
+      "-nodisp",
+      "-loglevel",
+      (@verbose ? "verbose" : "error"),
+      (@verbose ? nil : "-hide_banner"),
+      "-f", "lavfi",
+      "-i", ffplay_cmd_str,
+      [:out, :err] => (@verbose ? :out : File::NULL)
+    ].reject(&:nil?)
+    puts ffargs.inspect if @verbose
+    return if @print_only
+    @pids.push spawn(*ffargs)
+    $stdin.getch
+    until @pids.empty?
+      pid = @pids.pop
+      Process.kill "TERM", pid
+      Process.wait pid
+    end
+    exit
+  end
+
+  def inspect
+    to_s
+  end
+
+  def to_s
+    @notes.map { sprintf "%-5s %-9s %d", it.pretty, it.original, it.frequency }.join("\n").then do
+      [sprintf("%-5s %-9s %s", "note", "original", "frequency"), it].join("\n")
+    end
+  end
+
+  private
+
+  def version!
+    printf "%s v%s\n", @optionsparser.program_name, Gem.loaded_specs["playnote"].version
+    exit
+  end
+
+  def help!
+    puts @optionsparser
+    exit
+  end
+
+  def alternate_note(note)
+    return note if note.length < 2 || @@hz_map[note.to_sym]
+    flat = note[1] == "%"
+    sharp = note[1] == "#"
+    letter = note[0]
+    octave = note[2..-1].to_i
+    return note unless flat || sharp
+    step = (flat ? -1 : 0) + (sharp ? 1 : 0) + 0
+    scale = ("A".."G").to_a
+    return "#{scale[(scale.index(letter) + step) % scale.length]}#{flat ? "#" : "%"}#{octave + step}"
+  end
+
+  def pretty_note(note)
+    note.gsub("#","♯").gsub("%","♭").gsub(/[nN]/, "♮")
+  end
+
+  def ffplay_cmd_str
+    alphabet = ("a".."z").to_a
+    arg_count = @notes.reject{it.frequency.nil?}.length
+    raise "Too many notes!" if arg_count > 26
+    @notes.each_with_index.map {|note,n| note.frequency ? "sine=f=#{note.frequency.to_i}[#{alphabet[n]}];" : ""}.join("").then do
+      used_letters = alphabet[0..arg_count-1]
+      dirstr = @duration == :infinite ? "" : "=end=#@duration"
+      [it, used_letters.map{"[#{it}]"}, "amerge=inputs=#{arg_count},atrim", dirstr].join("")
+    end
+  end
+
+end
+
+NotePlayer.new().play if(caller.empty? || caller&.last&.match(/bin\/playnote/))
